@@ -31,6 +31,11 @@ const { useState, useEffect, useRef, useMemo } = React;
 const STORAGE_KEY = "sri-lanka-trip-planner-v3";
 const BACKUP_KEY = "sri-lanka-trip-planner-v3-backup";
 const OLD_KEYS = ["sri-lanka-trip-planner-v2", "sri-lanka-trip-planner-v1"];
+// Shared plan: trip.json in the repo root. Its "updatedAt" is the version.
+const SHARED_URL = "trip.json";
+const SHARED_KEY = "sri-lanka-trip-planner-shared-version";
+const getSharedVersion = () => { try { return localStorage.getItem(SHARED_KEY) || ""; } catch (e) { return ""; } };
+const setSharedVersion = (v) => { try { localStorage.setItem(SHARED_KEY, v); } catch (e) {} };
 
 const MODES = {
   train: { label: "Train", icon: "🚆", color: "#2563eb" },
@@ -254,18 +259,21 @@ function Footer({ onDelete, onClose, onSave, disabled }) {
 /* ============ Export / Import ============ */
 
 function ExportModal({ data, onClose }) {
-  const json = useMemo(() => JSON.stringify(data, null, 2), [data]);
+  const updatedAt = useMemo(() => new Date().toISOString(), []);
+  const json = useMemo(() => JSON.stringify({ ...data, updatedAt }, null, 2), [data, updatedAt]);
   const taRef = useRef(null);
   const [msg, setMsg] = useState("");
-  const fileName = "sri-lanka-trip-" + new Date().toISOString().slice(0, 10) + ".json";
+  const fileName = "trip.json";
   const nHotels = data.stops.reduce((a, s) => a + (s.hotels || []).length, 0);
   const nTr = Object.values(data.transports).reduce((a, l) => a + l.length, 0);
 
   const copy = async () => {
-    try { await navigator.clipboard.writeText(json); setMsg("✓ Copied. Paste it into a note, email or text file."); return; } catch (e) {}
+    try { await navigator.clipboard.writeText(json); setSharedVersion(updatedAt); setMsg("✓ Copied. Paste it into trip.json in the repo to share it."); return; } catch (e) {}
     try {
       taRef.current.focus(); taRef.current.select();
-      setMsg(document.execCommand("copy") ? "✓ Copied." : "Text selected. Press Ctrl+C / Cmd+C.");
+      const ok = document.execCommand("copy");
+      if (ok) setSharedVersion(updatedAt);
+      setMsg(ok ? "✓ Copied." : "Text selected. Press Ctrl+C / Cmd+C.");
     } catch (e) { setMsg("Select the text below and copy it manually."); }
   };
   const download = () => {
@@ -275,6 +283,7 @@ function ExportModal({ data, onClose }) {
       a.href = url; a.download = fileName; a.style.display = "none";
       document.body.appendChild(a); a.click();
       setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+      setSharedVersion(updatedAt);
       setMsg("✓ Download started: " + fileName);
     } catch (e) { setMsg("Download failed. Use Copy instead."); }
   };
@@ -282,6 +291,10 @@ function ExportModal({ data, onClose }) {
   return (
     <Modal title="Export my trip" onClose={onClose}>
       <p className="text-sm text-gray-600 mb-3">Backup of all stops, hotels, transports, links and notes.</p>
+      <div className="text-sm bg-blue-50 border border-blue-200 text-blue-900 rounded-lg px-3 py-2 mb-3">
+        <b>Share with your collaborators:</b> download <code>trip.json</code>, then upload it to the GitHub repo
+        (<i>Add file → Upload files</i>) replacing the existing one. Others will see a banner offering the new plan after the site redeploys (~1 min).
+      </div>
       <div className="flex gap-2 mb-3 flex-wrap">
         <button onClick={download} className={primaryBtn}>⬇ Download .json</button>
         <button onClick={copy} className={btnCls}>📋 Copy to clipboard</button>
@@ -738,7 +751,9 @@ function ListView({ stops, offsets, transports, startDate, act }) {
 /* ============ App ============ */
 
 function TripPlanner() {
-  const [data, setData] = useState(() => loadData() || buildDefault());
+  const hadLocal = useRef(false);
+  const [data, setData] = useState(() => { const l = loadData(); hadLocal.current = !!l; return l || buildDefault(); });
+  const [incoming, setIncoming] = useState(null); // newer shared plan from trip.json
   const [storageOk] = useState(storageWorks);
   const [view, setView] = useState("list");
   const [selectedId, setSelectedId] = useState(null);
@@ -750,6 +765,26 @@ function TripPlanner() {
   const [showImport, setShowImport] = useState(false);
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {} }, [data]);
+
+  // Check the shared trip.json once on load. Fails quietly (offline, file://, no trip.json yet).
+  useEffect(() => {
+    let dead = false;
+    fetch(SHARED_URL, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (dead || !d || !Array.isArray(d.stops) || !d.updatedAt) return;
+        if (d.updatedAt === getSharedVersion()) return; // already have / dismissed this version
+        if (!hadLocal.current) { setData(normalize(d)); setSharedVersion(d.updatedAt); } // first visit: just load it
+        else setIncoming(d);
+      })
+      .catch(() => {});
+    return () => { dead = true; };
+  }, []);
+  const loadIncoming = () => {
+    if (!window.confirm("Replace your current plan with the shared one? If you have changes you haven't shared, Export them first.")) return;
+    setData(normalize(incoming)); setSharedVersion(incoming.updatedAt); setSelectedId(null); setIncoming(null);
+  };
+  const keepMine = () => { setSharedVersion(incoming.updatedAt); setIncoming(null); };
 
   const { stops, transports, startDate } = data;
   const offsets = useMemo(() => { let a = 0; return stops.map((s) => { const o = a; a += s.days; return o; }); }, [stops]);
@@ -859,6 +894,14 @@ function TripPlanner() {
               <button onClick={reset} title="Reset to suggested itinerary" className="px-2 py-1 rounded-lg border text-sm hover:bg-gray-50">↺</button>
             </div>
           </div>
+
+          {incoming && (
+            <div className="mt-3 text-sm bg-blue-50 border border-blue-300 text-blue-900 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap">
+              <span className="flex-1">🔄 A newer shared plan is available ({new Date(incoming.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}).</span>
+              <button onClick={loadIncoming} className="px-3 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700">Load it</button>
+              <button onClick={keepMine} className="px-3 py-1 rounded-lg border border-blue-300 hover:bg-blue-100">Keep mine</button>
+            </div>
+          )}
 
           {!storageOk && (
             <div className="mt-3 text-sm bg-yellow-50 border border-yellow-300 text-yellow-900 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap">

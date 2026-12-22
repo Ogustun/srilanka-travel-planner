@@ -1,0 +1,230 @@
+{
+  "startDate": "",
+  "stops": [
+    {
+      "id": "s1",
+      "name": "Negombo (arrival)",
+      "days": 1,
+      "lat": 7.2083,
+      "lng": 79.8358,
+      "tags": [],
+      "notes": "~20 min from the airport.\n• Beach sunset, fish market",
+      "hotels": []
+    },
+    {
+      "id": "s2",
+      "name": "Sigiriya & Dambulla",
+      "days": 3,
+      "lat": 7.957,
+      "lng": 80.7603,
+      "tags": [
+        "culture",
+        "hike",
+        "wildlife"
+      ],
+      "notes": "• Sigiriya Rock at opening (~7am)\n• Pidurangala at sunrise\n• Polonnaruwa by bicycle\n• Jeep safari: Minneriya / Kaudulla\n• Dambulla cave temple",
+      "hotels": []
+    },
+    {
+      "id": "s3",
+      "name": "Kandy",
+      "days": 2,
+      "lat": 7.2906,
+      "lng": 80.6337,
+      "tags": [
+        "culture",
+        "hike"
+      ],
+      "notes": "• Temple of the Tooth (evening puja)\n• Peradeniya Gardens\n• Optional: Knuckles Range trek",
+      "hotels": []
+    },
+    {
+      "id": "s4",
+      "name": "Nuwara Eliya & Horton Plains",
+      "days": 2,
+      "lat": 6.9497,
+      "lng": 80.7891,
+      "tags": [
+        "hike"
+      ],
+      "notes": "• Horton Plains / World's End, leave ~5am\n• Tea factory tour\n• Optional: Adam's Peak (Dec–May)",
+      "hotels": []
+    },
+    {
+      "id": "s5",
+      "name": "Ella",
+      "days": 3,
+      "lat": 6.8667,
+      "lng": 81.0466,
+      "tags": [
+        "hike"
+      ],
+      "notes": "• Little Adam's Peak, Ella Rock\n• Nine Arches Bridge\n• Lipton's Seat, Ravana Falls",
+      "hotels": []
+    },
+    {
+      "id": "s6",
+      "name": "Udawalawe",
+      "days": 1,
+      "lat": 6.474,
+      "lng": 80.8987,
+      "tags": [
+        "wildlife"
+      ],
+      "notes": "• Jeep safari\n• Elephant Transit Home",
+      "hotels": []
+    },
+    {
+      "id": "s7",
+      "name": "Galle & Unawatuna",
+      "days": 2,
+      "lat": 6.0535,
+      "lng": 80.221,
+      "tags": [
+        "culture",
+        "beach"
+      ],
+      "notes": "• Galle Fort at sunset\n• Jungle Beach",
+      "hotels": []
+    },
+    {
+      "id": "s8",
+      "name": "Mirissa (beach finale)",
+      "days": 3,
+      "lat": 5.9483,
+      "lng": 80.4716,
+      "tags": [
+        "beach"
+      ],
+      "notes": "• Whale watching (Nov–Apr)\n• Coconut Tree Hill\n• Airport ~2.5–3h",
+      "hotels": []
+    }
+  ],
+  "transports": {
+    "s1>s2": [
+      {
+        "id": "t1",
+        "mode": "car",
+        "status": "planned",
+        "duration": "~3.5–4h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Private driver recommended."
+      }
+    ],
+    "s2>s3": [
+      {
+        "id": "t2",
+        "mode": "car",
+        "status": "planned",
+        "duration": "~2.5–3h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Via Dambulla + spice garden."
+      }
+    ],
+    "s3>s4": [
+      {
+        "id": "t3",
+        "mode": "car",
+        "status": "planned",
+        "duration": "~3h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "⚠️ Kandy–Nanu Oya train suspended. Drive via Ramboda Falls."
+      },
+      {
+        "id": "t4",
+        "mode": "bus",
+        "status": "idea",
+        "duration": "~3.5h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Public bus."
+      }
+    ],
+    "s4>s5": [
+      {
+        "id": "t5",
+        "mode": "tuktuk",
+        "status": "planned",
+        "duration": "~20 min",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "To Nanu Oya station."
+      },
+      {
+        "id": "t6",
+        "mode": "train",
+        "status": "planned",
+        "duration": "~3–3.5h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Nanu Oya → Ella. Reserve early."
+      },
+      {
+        "id": "t7",
+        "mode": "car",
+        "status": "idea",
+        "duration": "~2.5h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Fallback."
+      }
+    ],
+    "s5>s6": [
+      {
+        "id": "t8",
+        "mode": "car",
+        "status": "planned",
+        "duration": "~2.5h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Via Ravana Falls."
+      }
+    ],
+    "s6>s7": [
+      {
+        "id": "t9",
+        "mode": "car",
+        "status": "planned",
+        "duration": "~3h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Southern Expressway."
+      }
+    ],
+    "s7>s8": [
+      {
+        "id": "t10",
+        "mode": "bus",
+        "status": "planned",
+        "duration": "~1h",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "Coastal bus."
+      },
+      {
+        "id": "t11",
+        "mode": "tuktuk",
+        "status": "idea",
+        "duration": "~45 min",
+        "departure": "",
+        "cost": "",
+        "link": "",
+        "notes": "With luggage."
+      }
+    ]
+  },
+  "updatedAt": "2026-12-22T20:43:07.000Z"
+}
