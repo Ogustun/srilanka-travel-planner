@@ -1,102 +1,113 @@
 {
-  "startDate": "",
+  "startDate": "2027-02-27",
   "stops": [
     {
+      "tags": [],
+      "notes": "~20 min from the airport.\n• Beach sunset, fish market",
       "id": "s1",
       "name": "Negombo (arrival)",
       "days": 1,
       "lat": 7.2083,
       "lng": 79.8358,
-      "tags": [],
-      "notes": "~20 min from the airport.\n• Beach sunset, fish market",
       "hotels": []
     },
     {
-      "id": "s2",
-      "name": "Sigiriya & Dambulla",
-      "days": 3,
-      "lat": 7.957,
-      "lng": 80.7603,
       "tags": [
         "culture",
         "hike",
         "wildlife"
       ],
       "notes": "• Sigiriya Rock at opening (~7am)\n• Pidurangala at sunrise\n• Polonnaruwa by bicycle\n• Jeep safari: Minneriya / Kaudulla\n• Dambulla cave temple",
-      "hotels": []
+      "id": "s2",
+      "name": "Sigiriya & Dambulla",
+      "days": 3,
+      "lat": 7.957,
+      "lng": 80.7603,
+      "hotels": [
+        {
+          "id": "z52r54e",
+          "name": "Lake Edge Dambulla",
+          "status": "option",
+          "link": "https://www.booking.com/Share-PegCUA",
+          "price": "43 €",
+          "confirmation": "5454732966",
+          "address": "",
+          "notes": ""
+        }
+      ]
     },
     {
-      "id": "s3",
-      "name": "Kandy",
-      "days": 2,
-      "lat": 7.2906,
-      "lng": 80.6337,
       "tags": [
         "culture",
         "hike"
       ],
       "notes": "• Temple of the Tooth (evening puja)\n• Peradeniya Gardens\n• Optional: Knuckles Range trek",
+      "id": "s3",
+      "name": "Kandy",
+      "days": 2,
+      "lat": 7.2906,
+      "lng": 80.6337,
       "hotels": []
     },
     {
+      "tags": [
+        "hike"
+      ],
+      "notes": "• Horton Plains / World's End, leave ~5am\n• Tea factory tour\n• Optional: Adam's Peak (Dec–May)",
       "id": "s4",
       "name": "Nuwara Eliya & Horton Plains",
       "days": 2,
       "lat": 6.9497,
       "lng": 80.7891,
-      "tags": [
-        "hike"
-      ],
-      "notes": "• Horton Plains / World's End, leave ~5am\n• Tea factory tour\n• Optional: Adam's Peak (Dec–May)",
       "hotels": []
     },
     {
+      "tags": [
+        "hike"
+      ],
+      "notes": "• Little Adam's Peak, Ella Rock\n• Nine Arches Bridge\n• Lipton's Seat, Ravana Falls",
       "id": "s5",
       "name": "Ella",
       "days": 3,
       "lat": 6.8667,
       "lng": 81.0466,
-      "tags": [
-        "hike"
-      ],
-      "notes": "• Little Adam's Peak, Ella Rock\n• Nine Arches Bridge\n• Lipton's Seat, Ravana Falls",
       "hotels": []
     },
     {
+      "tags": [
+        "wildlife"
+      ],
+      "notes": "• Jeep safari\n• Elephant Transit Home",
       "id": "s6",
       "name": "Udawalawe",
       "days": 1,
       "lat": 6.474,
       "lng": 80.8987,
-      "tags": [
-        "wildlife"
-      ],
-      "notes": "• Jeep safari\n• Elephant Transit Home",
       "hotels": []
     },
     {
-      "id": "s7",
-      "name": "Galle & Unawatuna",
-      "days": 2,
-      "lat": 6.0535,
-      "lng": 80.221,
       "tags": [
         "culture",
         "beach"
       ],
       "notes": "• Galle Fort at sunset\n• Jungle Beach",
+      "id": "s7",
+      "name": "Galle & Unawatuna",
+      "days": 2,
+      "lat": 6.0535,
+      "lng": 80.221,
       "hotels": []
     },
     {
+      "tags": [
+        "beach"
+      ],
+      "notes": "• Whale watching (Nov–Apr)\n• Coconut Tree Hill\n• Airport ~2.5–3h",
       "id": "s8",
       "name": "Mirissa (beach finale)",
       "days": 3,
       "lat": 5.9483,
       "lng": 80.4716,
-      "tags": [
-        "beach"
-      ],
-      "notes": "• Whale watching (Nov–Apr)\n• Coconut Tree Hill\n• Airport ~2.5–3h",
       "hotels": []
     }
   ],
@@ -104,9 +115,9 @@
     "s1>s2": [
       {
         "id": "t1",
-        "mode": "car",
+        "mode": "bus",
         "status": "planned",
-        "duration": "~3.5–4h",
+        "duration": "~6",
         "departure": "",
         "cost": "",
         "link": "",
@@ -226,5 +237,5 @@
       }
     ]
   },
-  "updatedAt": "2026-12-22T20:43:07.000Z"
+  "updatedAt": "2026-12-22T21:01:26.256Z"
 }
