@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Travel Planner</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2430; --muted: #6b7686;
+    --line: #e1e5ea; --accent: #0f766e; --accent-ink: #ffffff; --danger: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --panel: #1b212a; --text: #e8ecf1; --muted: #93a0b2;
+      --line: #2c3541; --accent: #2dd4bf; --accent-ink: #06201c; --danger: #f97066;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text);
+    display: grid; grid-template-columns: 380px 1fr; height: 100vh;
+  }
+  #side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #map { height: 100%; width: 100%; background: #dde3ea; }
+  header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+  #tripName {
+    width: 100%; font: inherit; font-size: 20px; font-weight: 650; color: var(--text);
+    background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; margin: 0 -6px;
+  }
+  #tripName:hover, #tripName:focus { border-color: var(--line); outline: none; }
+  #summary { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .search { padding: 10px 16px; border-bottom: 1px solid var(--line); position: relative; }
+  .search form { display: flex; gap: 6px; }
+  input[type=text], input[type=date], textarea {
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; min-width: 0;
+  }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .search input { flex: 1; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); padding: 6px 11px;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.icon { padding: 2px 8px; color: var(--muted); }
+  button.icon.del:hover { color: var(--danger); border-color: var(--danger); }
+  #results { list-style: none; margin: 8px 0 0; padding: 0; max-height: 200px; overflow: auto; }
+  #results li { padding: 7px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  #results li:hover { background: var(--bg); }
+  #results .msg { color: var(--muted); cursor: default; }
+  #stops { list-style: none; margin: 0; padding: 8px 12px; overflow: auto; flex: 1; }
+  .stop { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; background: var(--panel); }
+  .stop.active { border-color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .num {
+    flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+    font-size: 12px; font-weight: 700; display: grid; place-items: center;
+  }
+  .stop .name { flex: 1; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stop .detail { margin-top: 8px; display: grid; gap: 6px; }
+  .stop textarea { resize: vertical; min-height: 44px; width: 100%; }
+  .leg { color: var(--muted); font-size: 12px; margin: -2px 0 8px 22px; }
+  .empty { color: var(--muted); padding: 18px 8px; text-align: center; }
+  footer { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; gap: 6px; flex-wrap: wrap; }
+  footer .spacer { flex: 1; }
+  .num-icon {
+    background: var(--accent, #0f766e); color: #fff; border: 2px solid #fff; border-radius: 50%;
+    width: 28px; height: 28px; display: grid; place-items: center; font: 700 13px system-ui, sans-serif;
+    box-shadow: 0 1px 4px rgba(0,0,0,.4);
+  }
+  #toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1d2430; color: #fff;
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2000;
+  }
+  #toast.show { opacity: 1; }
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 48vh 1fr; height: 100dvh; }
+    #map { order: -1; }
+    #side { border-right: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<aside id="side">
+  <header>
+    <input id="tripName" type="text" aria-label="Trip name" placeholder="Name your trip">
+    <div id="summary"></div>
+  </header>
+  <div class="search">
+    <form id="searchForm">
+      <input id="q" type="text" placeholder="Search a place to add…" aria-label="Search a place" autocomplete="off">
+      <button class="primary" type="submit">Search</button>
+    </form>
+    <ul id="results"></ul>
+  </div>
+  <ol id="stops"></ol>
+  <footer>
+    <button id="fit">Fit map</button>
+    <button id="export">Export</button>
+    <button id="import">Import</button>
+    <span class="spacer"></span>
+    <button id="clear" class="icon del">Clear all</button>
+    <input id="file" type="file" accept="application/json" hidden>
+  </footer>
+</aside>
+<div id="map" role="application" aria-label="Trip map"></div>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var KEY = "travel-planner-v1";
+  var state = load();
+  var activeId = null;
+
+  // ---------- storage ----------
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && Array.isArray(s.stops)) return { name: String(s.name || ""), stops: s.stops };
+      }
+    } catch (e) {}
+    return { name: "My trip", stops: [] };
+  }
+  var memoryOnlyWarned = false;
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) {
+      if (!memoryOnlyWarned) { memoryOnlyWarned = true; toast("Browser storage is unavailable – changes won't persist."); }
+    }
+  }
+
+  // ---------- helpers ----------
+  var $ = function (id) { return document.getElementById(id); };
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove("show"); }, 2800);
+  }
+  function km(a, b) {
+    var R = 6371, r = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+    var x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  function fmtKm(v) { return v >= 100 ? Math.round(v).toLocaleString() + " km" : v.toFixed(1) + " km"; }
+  function el(tag, props, kids) {
+    var n = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (k === "class") n.className = props[k];
+      else if (k === "text") n.textContent = props[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), props[k]);
+      else n.setAttribute(k, props[k]);
+    });
+    (kids || []).forEach(function (c) { n.appendChild(c); });
+    return n;
+  }
+
+  // ---------- map ----------
+  var map = L.map("map", { zoomControl: true }).setView([20, 10], 2);
+  var tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+  var tileErrors = 0;
+  tiles.on("tileerror", function () {
+    if (++tileErrors === 5) toast("Map tiles are failing to load – check your connection.");
+  });
+  var markerLayer = L.layerGroup().addTo(map);
+  var line = L.polyline([], { color: "#0f766e", weight: 4, opacity: 0.8, dashArray: "8 6" }).addTo(map);
+  var markers = {};
+
+  // Make sure the map sizes correctly once layout settles / on resize.
+  setTimeout(function () { map.invalidateSize(); }, 0);
+  window.addEventListener("load", function () { map.invalidateSize(); });
+  window.addEventListener("resize", function () { map.invalidateSize(); });
+  if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); }).observe($("map"));
+
+  map.on("click", function (e) {
+    var popup = L.popup().setLatLng(e.latlng);
+    var btn = el("button", { class: "primary", text: "Add stop here", onclick: function () {
+      map.closePopup();
+      addStop({ name: "Dropped pin", lat: e.latlng.lat, lng: e.latlng.lng }, true);
+    } });
+    popup.setContent(btn).openOn(map);
+  });
+
+  function reverseName(stop) {
+    fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=" + stop.lat + "&lon=" + stop.lng)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.display_name && stop.name === "Dropped pin") {
+          stop.name = d.display_name.split(",").slice(0, 2).join(",").trim();
+          save(); render();
+        }
+      }).catch(function () {});
+  }
+
+  // ---------- actions ----------
+  function addStop(p, reverse) {
+    var stop = { id: uid(), name: p.name, lat: p.lat, lng: p.lng, date: "", notes: "" };
+    state.stops.push(stop);
+    activeId = stop.id;
+    save(); render();
+    map.flyTo([stop.lat, stop.lng], Math.max(map.getZoom(), 8));
+    if (reverse) reverseName(stop);
+  }
+  function removeStop(id) {
+    state.stops = state.stops.filter(function (s) { return s.id !== id; });
+    save(); render();
+  }
+  function moveStop(id, d) {
+    var i = state.stops.findIndex(function (s) { return s.id === id; }), j = i + d;
+    if (i < 0 || j < 0 || j >= state.stops.length) return;
+    var t = state.stops[i]; state.stops[i] = state.stops[j]; state.stops[j] = t;
+    save(); render();
+  }
+  function focusStop(id) {
+    var s = state.stops.find(function (x) { return x.id === id; });
+    if (!s) return;
+    activeId = id;
+    map.flyTo([s.lat, s.lng], Math.max(map.getZoom(), 10));
+    if (markers[id]) markers[id].openPopup();
+    renderList();
+  }
+  function fit() {
+    if (!state.stops.length) { map.setView([20, 10], 2); return; }
+    map.fitBounds(L.latLngBounds(state.stops.map(function (s) { return [s.lat, s.lng]; })), { padding: [50, 50], maxZoom: 12 });
+  }
+
+  // ---------- render ----------
+  function render() { renderMap(); renderList(); }
+
+  function renderMap() {
+    markerLayer.clearLayers(); markers = {};
+    state.stops.forEach(function (s, i) {
+      var icon = L.divIcon({ className: "", html: '<div class="num-icon">' + (i + 1) + "</div>", iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
+      var m = L.marker([s.lat, s.lng], { icon: icon, title: s.name });
+      m.bindPopup(function () { return el("strong", { text: (i + 1) + ". " + s.name }); });
+      m.on("click", function () { activeId = s.id; renderList(); });
+      m.addTo(markerLayer);
+      markers[s.id] = m;
+    });
+    line.setLatLngs(state.stops.map(function (s) { return [s.lat, s.lng]; }));
+  }
+
+  function renderList() {
+    var ol = $("stops"); ol.textContent = "";
+    var total = 0;
+    if (!state.stops.length) {
+      ol.appendChild(el("li", { class: "empty", text: "No stops yet. Search for a place above, or click anywhere on the map." }));
+    }
+    state.stops.forEach(function (s, i) {
+      var prev = state.stops[i - 1];
+      if (prev) {
+        var d = km(prev, s); total += d;
+        ol.appendChild(el("li", { class: "leg", text: "↓ " + fmtKm(d) + " (straight line)" }));
+      }
+      var detail = el("div", { class: "detail" }, [
+        el("input", { type: "date", "aria-label": "Date", value: s.date || "", onchange: function (e) { s.date = e.target.value; save(); renderSummary(); } }),
+        el("textarea", { "aria-label": "Notes", placeholder: "Notes: bookings, ideas, things to see…", oninput: function (e) { s.notes = e.target.value; save(); } })
+      ]);
+      detail.querySelector("textarea").value = s.notes || "";
+      var nameEl = el("span", { class: "name", text: s.name, title: s.name, onclick: function () { focusStop(s.id); } });
+      nameEl.addEventListener("dblclick", function () {
+        var n = prompt("Rename stop", s.name);
+        if (n && n.trim()) { s.name = n.trim(); save(); render(); }
+      });
+      var li = el("li", { class: "stop" + (s.id === activeId ? " active" : "") }, [
+        el("div", { class: "row" }, [
+          el("span", { class: "num", text: String(i + 1) }),
+          nameEl,
+          el("button", { class: "icon", title: "Move up", "aria-label": "Move up", text: "↑", onclick: function () { moveStop(s.id, -1); } }),
+          el("button", { class: "icon", title: "Move down", "aria-label": "Move down", text: "↓", onclick: function () { moveStop(s.id, 1); } }),
+          el("button", { class: "icon del", title: "Remove", "aria-label": "Remove stop", text: "✕", onclick: function () { removeStop(s.id); } })
+        ]),
+        detail
+      ]);
+      ol.appendChild(li);
+    });
+    renderSummary(total);
+  }
+
+  function renderSummary(total) {
+    if (total === undefined) {
+      total = 0;
+      for (var i = 1; i < state.stops.length; i++) total += km(state.stops[i - 1], state.stops[i]);
+    }
+    var dates = state.stops.map(function (s) { return s.date; }).filter(Boolean).sort();
+    var parts = [state.stops.length + (state.stops.length === 1 ? " stop" : " stops")];
+    if (state.stops.length > 1) parts.push(fmtKm(total));
+    if (dates.length) parts.push(dates[0] + (dates.length > 1 && dates[dates.length - 1] !== dates[0] ? " → " + dates[dates.length - 1] : ""));
+    $("summary").textContent = parts.join(" · ");
+  }
+
+  // ---------- search ----------
+  $("searchForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var q = $("q").value.trim(), ul = $("results");
+    if (!q) return;
+    ul.textContent = "";
+    ul.appendChild(el("li", { class: "msg", text: "Searching…" }));
+    fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=" + encodeURIComponent(q))
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (list) {
+        ul.textContent = "";
+        if (!list.length) { ul.appendChild(el("li", { class: "msg", text: "No results." })); return; }
+        list.forEach(function (p) {
+          ul.appendChild(el("li", { text: p.display_name, onclick: function () {
+            addStop({ name: p.display_name.split(",").slice(0, 2).join(",").trim(), lat: parseFloat(p.lat), lng: parseFloat(p.lon) });
+            ul.textContent = ""; $("q").value = "";
+          } }));
+        });
+      })
+      .catch(function () {
+        ul.textContent = "";
+        ul.appendChild(el("li", { class: "msg", text: "Search failed. You can still click the map to add stops." }));
+      });
+  });
+
+  // ---------- toolbar ----------
+  $("tripName").value = state.name;
+  $("tripName").addEventListener("input", function (e) { state.name = e.target.value; save(); });
+  $("fit").addEventListener("click", fit);
+  $("clear").addEventListener("click", function () {
+    if (state.stops.length && confirm("Remove all stops from this trip?")) { state.stops = []; activeId = null; save(); render(); }
+  });
+  $("export").addEventListener("click", function () {
+    var blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    var a = el("a", { href: URL.createObjectURL(blob), download: (state.name || "trip").replace(/[^\w-]+/g, "_") + ".json" });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+  $("import").addEventListener("click", function () { $("file").click(); });
+  $("file").addEventListener("change", function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var d = JSON.parse(rd.result);
+        if (!d || !Array.isArray(d.stops)) throw new Error("bad");
+        state = {
+          name: String(d.name || "Imported trip"),
+          stops: d.stops.filter(function (s) { return isFinite(s.lat) && isFinite(s.lng); }).map(function (s) {
+            return { id: uid(), name: String(s.name || "Stop"), lat: +s.lat, lng: +s.lng, date: String(s.date || ""), notes: String(s.notes || "") };
+          })
+        };
+        $("tripName").value = state.name;
+        save(); render(); fit(); toast("Trip imported.");
+      } catch (err) { toast("That file isn't a valid trip export."); }
+    };
+    rd.readAsText(f); e.target.value = "";
+  });
+
+  render();
+  if (state.stops.length) fit();
+})();
+</script>
+</body>
+</html>
