@@ -30,8 +30,8 @@ const { useState, useEffect, useRef, useMemo } = React;
 /* ============ Constants ============ */
 
 // Supabase (the publishable key is meant to be public; Row Level Security protects the data)
-const SUPABASE_URL = "https://wezodjcwhnbxwwjilfhp.supabase.co";
-const SUPABASE_KEY = "sb_publishable_z78IkvWFVK926FSosVUXMQ_cEHWW0ga";
+const SUPABASE_URL = "https://erwzfvqfhtferkpttlbo.supabase.co";
+const SUPABASE_KEY = "sb_publishable_TpiXOo40k_XdCTEH35SzWA_fSigv_bB";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // Only used once, to seed an empty database from a plan previously saved in this browser.
@@ -785,7 +785,7 @@ function LockScreen() {
     e.preventDefault();
     setBusy(true); setErr("");
     const { error } = await sb.auth.signInWithPassword({ email: SHARED_EMAIL, password });
-    if (error) setErr(/invalid/i.test(error.message) ? "Wrong password." : error.message);
+    if (error) setErr(/invalid/i.test(error.message) ? "Wrong password (or the shared account " + SHARED_EMAIL + " doesn't exist in Supabase yet)." : error.message);
     setBusy(false);
   };
   return (
