@@ -35,6 +35,8 @@ const SUPABASE_KEY = "sb_publishable_z78IkvWFVK926FSosVUXMQ_cEHWW0ga";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // Only used once, to seed an empty database from a plan previously saved in this browser.
+// Everyone shares one Supabase account; the password typed on the lock screen is its password.
+const SHARED_EMAIL = "trip@example.com";
 const LOCAL_KEYS = ["sri-lanka-trip-planner-v3", "sri-lanka-trip-planner-v2", "sri-lanka-trip-planner-v1"];
 
 const MODES = {
@@ -769,14 +771,46 @@ function TripLoader() {
   if (state.status === "error") return (
     <div className="p-6 max-w-lg">
       <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 mb-3">Could not load the trip: {state.err}<br />Did you run supabase-schema.sql in the SQL editor?</div>
-      <button onClick={load} className={btnCls}>Retry</button>
+      <button onClick={load} className={btnCls}>Retry</button> <button onClick={() => sb.auth.signOut()} className={btnCls}>Lock</button>
     </div>
   );
   return <Planner initial={state.initial} tripId={state.tripId} initialSynced={state.synced} />;
 }
 
+function LockScreen() {
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    const { error } = await sb.auth.signInWithPassword({ email: SHARED_EMAIL, password });
+    if (error) setErr(/invalid/i.test(error.message) ? "Wrong password." : error.message);
+    setBusy(false);
+  };
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-green-50 to-blue-50 flex items-center justify-center p-4">
+      <form onSubmit={submit} className="bg-white rounded-xl shadow-md border w-full max-w-sm p-6">
+        <h1 className="text-2xl font-bold mb-1">🇱🇰 Sri Lanka Trip Planner</h1>
+        <p className="text-sm text-gray-500 mb-4">Enter the password to open the plan.</p>
+        <Field label="Password"><input type="password" required autoFocus className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        {err && <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 mb-3">{err}</div>}
+        <button disabled={busy} className={primaryBtn + " w-full"}>{busy ? "Checking…" : "Open"}</button>
+      </form>
+    </div>
+  );
+}
+
 function App() {
-  return <TripLoader />;
+  const [session, setSession] = useState(undefined);
+  useEffect(() => {
+    sb.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (session === undefined) return <p style={{ padding: 24, fontFamily: "sans-serif", color: "#555" }}>Loading…</p>;
+  if (!session) return <LockScreen />;
+  return <TripLoader key={session.user.id} />;
 }
 
 function Planner({ initial, tripId, initialSynced }) {
@@ -937,6 +971,7 @@ function Planner({ initial, tripId, initialSynced }) {
                 <input type="date" value={startDate} onChange={(e) => { const v = e.target.value; setData((d) => ({ ...d, startDate: v })); }} className="border rounded-lg px-2 py-1 text-sm" />
               </label>
               <button onClick={refresh} title="Load changes made by others" className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">🔄 Refresh</button>
+              <button onClick={() => sb.auth.signOut()} title="Lock the planner" className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">🔒 Lock</button>
             </div>
           </div>
 
