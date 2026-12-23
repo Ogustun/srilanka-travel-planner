@@ -749,36 +749,10 @@ function ListView({ stops, offsets, transports, startDate, act }) {
 
 /* ============ App ============ */
 
-/* ============ Login + loading ============ */
-
-function LoginForm() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true); setErr("");
-    const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
-    if (error) setErr(error.message);
-    setBusy(false);
-  };
-  return (
-    <div className="min-h-screen bg-gradient-to-b from-green-50 to-blue-50 flex items-center justify-center p-4">
-      <form onSubmit={submit} className="bg-white rounded-xl shadow-md border w-full max-w-sm p-6">
-        <h1 className="text-2xl font-bold mb-1">🇱🇰 Trip Planner</h1>
-        <p className="text-sm text-gray-500 mb-4">Sign in to see and edit the plan.</p>
-        <Field label="Email"><input type="email" required autoFocus className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <Field label="Password"><input type="password" required className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
-        {err && <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 mb-3">{err}</div>}
-        <button disabled={busy} className={primaryBtn + " w-full"}>{busy ? "Signing in…" : "Sign in"}</button>
-      </form>
-    </div>
-  );
-}
+/* ============ Loading ============ */
 
 // Loads the trip from Supabase (or seeds an empty database), then shows the planner.
-function TripLoader({ user }) {
+function TripLoader() {
   const [state, setState] = useState({ status: "loading" });
   const load = () => {
     setState({ status: "loading" });
@@ -795,25 +769,17 @@ function TripLoader({ user }) {
   if (state.status === "error") return (
     <div className="p-6 max-w-lg">
       <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 mb-3">Could not load the trip: {state.err}<br />Did you run supabase-schema.sql in the SQL editor?</div>
-      <button onClick={load} className={btnCls}>Retry</button> <button onClick={() => sb.auth.signOut()} className={btnCls}>Sign out</button>
+      <button onClick={load} className={btnCls}>Retry</button>
     </div>
   );
-  return <Planner initial={state.initial} tripId={state.tripId} initialSynced={state.synced} user={user} />;
+  return <Planner initial={state.initial} tripId={state.tripId} initialSynced={state.synced} />;
 }
 
 function App() {
-  const [session, setSession] = useState(undefined);
-  useEffect(() => {
-    sb.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
-  }, []);
-  if (session === undefined) return <p style={{ padding: 24, fontFamily: "sans-serif", color: "#555" }}>Loading…</p>;
-  if (!session) return <LoginForm />;
-  return <TripLoader key={session.user.id} user={session.user} />;
+  return <TripLoader />;
 }
 
-function Planner({ initial, tripId, initialSynced, user }) {
+function Planner({ initial, tripId, initialSynced }) {
   const [data, setData] = useState(initial);
   const [view, setView] = useState("list");
   const [selectedId, setSelectedId] = useState(null);
@@ -971,7 +937,6 @@ function Planner({ initial, tripId, initialSynced, user }) {
                 <input type="date" value={startDate} onChange={(e) => { const v = e.target.value; setData((d) => ({ ...d, startDate: v })); }} className="border rounded-lg px-2 py-1 text-sm" />
               </label>
               <button onClick={refresh} title="Load changes made by others" className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">🔄 Refresh</button>
-              <button onClick={() => sb.auth.signOut()} title={user.email} className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">Sign out</button>
             </div>
           </div>
 
