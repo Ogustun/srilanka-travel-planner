@@ -18,6 +18,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
 </head>
 <body>
@@ -28,14 +29,13 @@ const { useState, useEffect, useRef, useMemo } = React;
 
 /* ============ Constants ============ */
 
-const STORAGE_KEY = "sri-lanka-trip-planner-v3";
-const BACKUP_KEY = "sri-lanka-trip-planner-v3-backup";
-const OLD_KEYS = ["sri-lanka-trip-planner-v2", "sri-lanka-trip-planner-v1"];
-// Shared plan: trip.json in the repo root. Its "updatedAt" is the version.
-const SHARED_URL = "trip.json";
-const SHARED_KEY = "sri-lanka-trip-planner-shared-version";
-const getSharedVersion = () => { try { return localStorage.getItem(SHARED_KEY) || ""; } catch (e) { return ""; } };
-const setSharedVersion = (v) => { try { localStorage.setItem(SHARED_KEY, v); } catch (e) {} };
+// Supabase (the publishable key is meant to be public; Row Level Security protects the data)
+const SUPABASE_URL = "https://wezodjcwhnbxwwjilfhp.supabase.co";
+const SUPABASE_KEY = "sb_publishable_z78IkvWFVK926FSosVUXMQ_cEHWW0ga";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// Only used once, to seed an empty database from a plan previously saved in this browser.
+const LOCAL_KEYS = ["sri-lanka-trip-planner-v3", "sri-lanka-trip-planner-v2", "sri-lanka-trip-planner-v1"];
 
 const MODES = {
   train: { label: "Train", icon: "🚆", color: "#2563eb" },
@@ -80,7 +80,7 @@ const KNOWN_PLACES = {
 
 /* ============ Utils ============ */
 
-const uid = () => Math.random().toString(36).slice(2, 9);
+const uid = () => crypto.randomUUID();
 const tKey = (a, b) => a + ">" + b;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const normUrl = (u) => { const v = (u || "").trim(); return !v ? "" : /^https?:\/\//i.test(v) ? v : "https://" + v; };
@@ -159,19 +159,108 @@ const normalize = (d) => {
   return { startDate: d.startDate || "", stops, transports };
 };
 
-const loadData = () => {
+// Plan left in this browser by the previous (localStorage) version, if any.
+const loadLocalPlan = () => {
   try {
-    for (const k of [STORAGE_KEY, ...OLD_KEYS]) {
+    for (const k of LOCAL_KEYS) {
       const raw = localStorage.getItem(k);
-      if (raw) {
-        try { localStorage.setItem(BACKUP_KEY, raw); } catch (e) {}
-        return normalize(JSON.parse(raw));
-      }
+      if (raw) return normalize(JSON.parse(raw));
     }
   } catch (e) {}
   return null;
 };
-const storageWorks = () => { try { localStorage.setItem("__t", "1"); localStorage.removeItem("__t"); return true; } catch (e) { return false; } };
+
+// Database ids are UUIDs: give every item of a plan a fresh one (old ids were short strings).
+const withFreshIds = (d) => {
+  const map = {};
+  const stops = d.stops.map((s) => { const id = uid(); map[s.id] = id; return { ...s, id, hotels: s.hotels.map((h) => ({ ...h, id: uid() })) }; });
+  const transports = {};
+  Object.entries(d.transports).forEach(([k, v]) => {
+    const [a, b] = k.split(">");
+    if (map[a] && map[b]) transports[tKey(map[a], map[b])] = v.map((t) => ({ ...t, id: uid() }));
+  });
+  return { ...d, stops, transports };
+};
+
+/* ============ Supabase data layer ============ */
+
+const unwrap = ({ data, error }) => { if (error) throw error; return data; };
+
+// App state  ->  one array of rows per table
+const toRows = (tripId, d) => {
+  const valid = new Set(d.stops.map((s) => s.id));
+  const rows = {
+    trip: { id: tripId, start_date: d.startDate || null },
+    stops: [], hotels: [], transports: [],
+  };
+  d.stops.forEach((s, i) => {
+    rows.stops.push({ id: s.id, trip_id: tripId, position: i, name: s.name, nights: s.days, lat: s.lat, lng: s.lng, tags: s.tags || [], notes: s.notes || "" });
+    (s.hotels || []).forEach((h, j) => rows.hotels.push({
+      id: h.id, stop_id: s.id, position: j, name: h.name || "", status: h.status, link: h.link || "",
+      price: h.price || "", confirmation: h.confirmation || "", address: h.address || "", notes: h.notes || "",
+    }));
+  });
+  Object.entries(d.transports).forEach(([key, leg]) => {
+    const [from, to] = key.split(">");
+    if (!valid.has(from) || !valid.has(to)) return;
+    leg.forEach((t, j) => rows.transports.push({
+      id: t.id, trip_id: tripId, from_stop_id: from, to_stop_id: to, position: j, mode: t.mode, status: t.status,
+      duration: t.duration || "", departure: t.departure || "", cost: t.cost || "", link: t.link || "", notes: t.notes || "",
+    }));
+  });
+  return rows;
+};
+
+// What is currently stored in the database, as {id: json} maps, to compute minimal changes.
+const snapshotOf = (tripId, d) => {
+  const r = toRows(tripId, d);
+  const map = (arr) => Object.fromEntries(arr.map((x) => [x.id, JSON.stringify(x)]));
+  return { trip: JSON.stringify(r.trip), stops: map(r.stops), hotels: map(r.hotels), transports: map(r.transports) };
+};
+const EMPTY_SNAPSHOT = { trip: "", stops: {}, hotels: {}, transports: {} };
+
+// Reads the (oldest) trip. Returns null when the database is still empty.
+async function fetchTrip() {
+  const trips = unwrap(await sb.from("trips").select("*").order("created_at").order("id").limit(1));
+  if (!trips.length) return null;
+  const trip = trips[0];
+  const [stopRows, hotelRows, trRows] = (await Promise.all([
+    sb.from("stops").select("*").eq("trip_id", trip.id).order("position"),
+    sb.from("hotels").select("*").order("position"),
+    sb.from("transports").select("*").eq("trip_id", trip.id).order("position"),
+  ])).map(unwrap);
+  const stops = stopRows.map((s) => ({
+    id: s.id, name: s.name, days: s.nights, lat: s.lat, lng: s.lng, tags: s.tags || [], notes: s.notes || "",
+    hotels: hotelRows.filter((h) => h.stop_id === s.id).map((h) => ({
+      id: h.id, name: h.name, status: h.status, link: h.link, price: h.price, confirmation: h.confirmation, address: h.address, notes: h.notes,
+    })),
+  }));
+  const transports = {};
+  trRows.forEach((t) => {
+    const k = tKey(t.from_stop_id, t.to_stop_id);
+    (transports[k] = transports[k] || []).push({
+      id: t.id, mode: t.mode, status: t.status, duration: t.duration, departure: t.departure, cost: t.cost, link: t.link, notes: t.notes,
+    });
+  });
+  return { tripId: trip.id, data: { startDate: trip.start_date || "", stops, transports } };
+}
+
+// Writes only what changed since `synced`. Returns the new snapshot.
+async function pushChanges(tripId, data, synced) {
+  const rows = toRows(tripId, data);
+  const cur = snapshotOf(tripId, data);
+  // children first when deleting, parents first when inserting (foreign keys)
+  for (const t of ["transports", "hotels", "stops"]) {
+    const ids = Object.keys(synced[t]).filter((id) => !(id in cur[t]));
+    if (ids.length) unwrap(await sb.from(t).delete().in("id", ids));
+  }
+  if (synced.trip !== cur.trip) unwrap(await sb.from("trips").upsert(rows.trip));
+  for (const t of ["stops", "hotels", "transports"]) {
+    const changed = rows[t].filter((r) => synced[t][r.id] !== cur[t][r.id]);
+    if (changed.length) unwrap(await sb.from(t).upsert(changed));
+  }
+  return cur;
+}
 
 /* ============ Small UI ============ */
 
@@ -253,96 +342,6 @@ function Footer({ onDelete, onClose, onSave, disabled }) {
         <button disabled={disabled} onClick={onSave} className={primaryBtn}>Save</button>
       </div>
     </div>
-  );
-}
-
-/* ============ Export / Import ============ */
-
-function ExportModal({ data, onClose }) {
-  const updatedAt = useMemo(() => new Date().toISOString(), []);
-  const json = useMemo(() => JSON.stringify({ ...data, updatedAt }, null, 2), [data, updatedAt]);
-  const taRef = useRef(null);
-  const [msg, setMsg] = useState("");
-  const fileName = "trip.json";
-  const nHotels = data.stops.reduce((a, s) => a + (s.hotels || []).length, 0);
-  const nTr = Object.values(data.transports).reduce((a, l) => a + l.length, 0);
-
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(json); setSharedVersion(updatedAt); setMsg("✓ Copied. Paste it into trip.json in the repo to share it."); return; } catch (e) {}
-    try {
-      taRef.current.focus(); taRef.current.select();
-      const ok = document.execCommand("copy");
-      if (ok) setSharedVersion(updatedAt);
-      setMsg(ok ? "✓ Copied." : "Text selected. Press Ctrl+C / Cmd+C.");
-    } catch (e) { setMsg("Select the text below and copy it manually."); }
-  };
-  const download = () => {
-    try {
-      const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-      const a = document.createElement("a");
-      a.href = url; a.download = fileName; a.style.display = "none";
-      document.body.appendChild(a); a.click();
-      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
-      setSharedVersion(updatedAt);
-      setMsg("✓ Download started: " + fileName);
-    } catch (e) { setMsg("Download failed. Use Copy instead."); }
-  };
-
-  return (
-    <Modal title="Export my trip" onClose={onClose}>
-      <p className="text-sm text-gray-600 mb-3">Backup of all stops, hotels, transports, links and notes.</p>
-      <div className="text-sm bg-blue-50 border border-blue-200 text-blue-900 rounded-lg px-3 py-2 mb-3">
-        <b>Share with your collaborators:</b> download <code>trip.json</code>, then upload it to the GitHub repo
-        (<i>Add file → Upload files</i>) replacing the existing one. Others will see a banner offering the new plan after the site redeploys (~1 min).
-      </div>
-      <div className="flex gap-2 mb-3 flex-wrap">
-        <button onClick={download} className={primaryBtn}>⬇ Download .json</button>
-        <button onClick={copy} className={btnCls}>📋 Copy to clipboard</button>
-      </div>
-      {msg && <div className="text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-3 py-2 mb-3">{msg}</div>}
-      <Field label="Or copy this text manually">
-        <textarea ref={taRef} readOnly rows={10} value={json} onClick={() => taRef.current.select()} className={inputCls + " font-mono text-xs"} />
-      </Field>
-      <p className="text-xs text-gray-500">{data.stops.length} stops · {nHotels} hotels · {nTr} transports</p>
-    </Modal>
-  );
-}
-
-function ImportModal({ onImport, onClose }) {
-  const [text, setText] = useState("");
-  const [err, setErr] = useState("");
-  const fileRef = useRef(null);
-  const parse = (raw) => {
-    try {
-      const d = JSON.parse(raw);
-      if (!d || !Array.isArray(d.stops)) { setErr("No stops found. Is this a trip export?"); return; }
-      if (window.confirm("Replace your current plan with this one (" + d.stops.length + " stops)?")) onImport(normalize(d));
-    } catch (e) { setErr("Could not read this. Paste the complete text, from the first { to the last }."); }
-  };
-  const onFile = (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    const r = new FileReader();
-    r.onload = () => parse(String(r.result));
-    r.readAsText(f);
-    e.target.value = "";
-  };
-  return (
-    <Modal title="Import a trip" onClose={onClose}>
-      <p className="text-sm text-gray-600 mb-3">Paste an exported plan or choose a .json file. This replaces your current plan.</p>
-      <Field label="Paste exported text">
-        <textarea rows={8} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} className={inputCls + " font-mono text-xs"} placeholder='{"startDate": "", "stops": [...]}' />
-      </Field>
-      {err && <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 mb-3">{err}</div>}
-      <div className="flex justify-between gap-2 flex-wrap">
-        <button onClick={() => fileRef.current.click()} className={btnCls}>📂 Choose file…</button>
-        <input ref={fileRef} type="file" accept="application/json,.json,.txt" className="hidden" onChange={onFile} />
-        <div className="flex gap-2">
-          <button onClick={onClose} className={btnCls}>Cancel</button>
-          <button disabled={!text.trim()} onClick={() => parse(text)} className={primaryBtn}>Import text</button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 
@@ -750,41 +749,123 @@ function ListView({ stops, offsets, transports, startDate, act }) {
 
 /* ============ App ============ */
 
-function TripPlanner() {
-  const hadLocal = useRef(false);
-  const [data, setData] = useState(() => { const l = loadData(); hadLocal.current = !!l; return l || buildDefault(); });
-  const [incoming, setIncoming] = useState(null); // newer shared plan from trip.json
-  const [storageOk] = useState(storageWorks);
+/* ============ Login + loading ============ */
+
+function LoginForm() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) setErr(error.message);
+    setBusy(false);
+  };
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-green-50 to-blue-50 flex items-center justify-center p-4">
+      <form onSubmit={submit} className="bg-white rounded-xl shadow-md border w-full max-w-sm p-6">
+        <h1 className="text-2xl font-bold mb-1">🇱🇰 Trip Planner</h1>
+        <p className="text-sm text-gray-500 mb-4">Sign in to see and edit the plan.</p>
+        <Field label="Email"><input type="email" required autoFocus className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Field label="Password"><input type="password" required className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        {err && <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 mb-3">{err}</div>}
+        <button disabled={busy} className={primaryBtn + " w-full"}>{busy ? "Signing in…" : "Sign in"}</button>
+      </form>
+    </div>
+  );
+}
+
+// Loads the trip from Supabase (or seeds an empty database), then shows the planner.
+function TripLoader({ user }) {
+  const [state, setState] = useState({ status: "loading" });
+  const load = () => {
+    setState({ status: "loading" });
+    fetchTrip().then((r) => {
+      if (r) setState({ status: "ready", tripId: r.tripId, initial: r.data, synced: snapshotOf(r.tripId, r.data) });
+      else { // first ever use: seed from this browser's old plan, or the suggested itinerary
+        const tripId = uid();
+        setState({ status: "ready", tripId, initial: withFreshIds(loadLocalPlan() || buildDefault()), synced: EMPTY_SNAPSHOT });
+      }
+    }).catch((e) => setState({ status: "error", err: (e && e.message) || String(e) }));
+  };
+  useEffect(load, []);
+  if (state.status === "loading") return <p style={{ padding: 24, fontFamily: "sans-serif", color: "#555" }}>Loading your trip…</p>;
+  if (state.status === "error") return (
+    <div className="p-6 max-w-lg">
+      <div className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2 mb-3">Could not load the trip: {state.err}<br />Did you run supabase-schema.sql in the SQL editor?</div>
+      <button onClick={load} className={btnCls}>Retry</button> <button onClick={() => sb.auth.signOut()} className={btnCls}>Sign out</button>
+    </div>
+  );
+  return <Planner initial={state.initial} tripId={state.tripId} initialSynced={state.synced} user={user} />;
+}
+
+function App() {
+  const [session, setSession] = useState(undefined);
+  useEffect(() => {
+    sb.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = sb.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (session === undefined) return <p style={{ padding: 24, fontFamily: "sans-serif", color: "#555" }}>Loading…</p>;
+  if (!session) return <LoginForm />;
+  return <TripLoader key={session.user.id} user={session.user} />;
+}
+
+function Planner({ initial, tripId, initialSynced, user }) {
+  const [data, setData] = useState(initial);
   const [view, setView] = useState("list");
   const [selectedId, setSelectedId] = useState(null);
   const [placing, setPlacing] = useState(null);
   const [stopModal, setStopModal] = useState(null);
   const [hotelModal, setHotelModal] = useState(null);
   const [trModal, setTrModal] = useState(null);
-  const [showExport, setShowExport] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  const [save, setSave] = useState({ state: "saved", err: "" });
 
-  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {} }, [data]);
+  const dataRef = useRef(data); dataRef.current = data;
+  const synced = useRef(initialSynced);   // snapshot of what the database holds
+  const busy = useRef(false);
+  const again = useRef(false);
 
-  // Check the shared trip.json once on load. Fails quietly (offline, file://, no trip.json yet).
-  useEffect(() => {
-    let dead = false;
-    fetch(SHARED_URL, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (dead || !d || !Array.isArray(d.stops) || !d.updatedAt) return;
-        if (d.updatedAt === getSharedVersion()) return; // already have / dismissed this version
-        if (!hadLocal.current) { setData(normalize(d)); setSharedVersion(d.updatedAt); } // first visit: just load it
-        else setIncoming(d);
-      })
-      .catch(() => {});
-    return () => { dead = true; };
-  }, []);
-  const loadIncoming = () => {
-    if (!window.confirm("Replace your current plan with the shared one? If you have changes you haven't shared, Export them first.")) return;
-    setData(normalize(incoming)); setSharedVersion(incoming.updatedAt); setSelectedId(null); setIncoming(null);
+  // Push local changes to Supabase (only the rows that changed). Edits made while a save runs trigger one more pass.
+  const flush = async () => {
+    if (busy.current) { again.current = true; return; }
+    busy.current = true;
+    setSave({ state: "saving", err: "" });
+    try {
+      do { again.current = false; synced.current = await pushChanges(tripId, dataRef.current, synced.current); } while (again.current);
+      setSave({ state: "saved", err: "" });
+    } catch (e) {
+      setSave({ state: "error", err: (e && e.message) || String(e) });
+    }
+    busy.current = false;
   };
-  const keepMine = () => { setSharedVersion(incoming.updatedAt); setIncoming(null); };
+  useEffect(() => { const t = setTimeout(flush, 500); return () => clearTimeout(t); }, [data]);
+
+  // Pull changes made by someone else (on tab focus, or with the refresh button), unless I have unsaved edits.
+  const refresh = async () => {
+    if (busy.current) return;
+    try {
+      const r = await fetchTrip();
+      if (!r || busy.current || r.tripId !== tripId) return;
+      const remote = snapshotOf(tripId, r.data);
+      const mineUnsaved = JSON.stringify(snapshotOf(tripId, dataRef.current)) !== JSON.stringify(synced.current);
+      if (mineUnsaved || JSON.stringify(remote) === JSON.stringify(synced.current)) return;
+      synced.current = remote;
+      setData(r.data);
+    } catch (e) {}
+  };
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  useEffect(() => {
+    const warn = (e) => { if (save.state !== "saved") { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [save.state]);
 
   const { stops, transports, startDate } = data;
   const offsets = useMemo(() => { let a = 0; return stops.map((s) => { const o = a; a += s.days; return o; }); }, [stops]);
@@ -865,8 +946,6 @@ function TripPlanner() {
     else if (placing && placing.mode === "move") updateStop(placing.id, (x) => ({ ...x, ...c }));
     setPlacing(null);
   };
-  const doImport = (d) => { setData(d); setSelectedId(null); setShowImport(false); };
-  const reset = () => { if (window.confirm("Reset to the suggested itinerary? All your changes will be lost. Export first!")) { setData(buildDefault()); setSelectedId(null); } };
 
   let endDate = null;
   if (startDate) { const d = new Date(startDate + "T00:00:00"); if (!isNaN(d.getTime())) endDate = addD(d, totalDays).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); }
@@ -881,7 +960,9 @@ function TripPlanner() {
               <h1 className="text-2xl font-bold">🇱🇰 Sri Lanka Trip Planner</h1>
               <p className="text-sm text-gray-500">
                 {stops.length} stops · {totalDays} nights{endDate ? " · ends " + endDate : ""}
-                {storageOk && <span className="ml-2 text-green-700">✓ saved in browser</span>}
+                <span className={"ml-2 " + (save.state === "error" ? "text-red-600" : save.state === "saving" ? "text-gray-500" : "text-green-700")}>
+                  {save.state === "saving" ? "⏳ saving…" : save.state === "error" ? "⚠ not saved" : "✓ saved to Supabase"}
+                </span>
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -889,24 +970,15 @@ function TripPlanner() {
                 <span className="text-gray-600">📅 Start</span>
                 <input type="date" value={startDate} onChange={(e) => { const v = e.target.value; setData((d) => ({ ...d, startDate: v })); }} className="border rounded-lg px-2 py-1 text-sm" />
               </label>
-              <button onClick={() => setShowExport(true)} className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">⬇ Export</button>
-              <button onClick={() => setShowImport(true)} className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">⬆ Import</button>
-              <button onClick={reset} title="Reset to suggested itinerary" className="px-2 py-1 rounded-lg border text-sm hover:bg-gray-50">↺</button>
+              <button onClick={refresh} title="Load changes made by others" className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">🔄 Refresh</button>
+              <button onClick={() => sb.auth.signOut()} title={user.email} className="px-3 py-1 rounded-lg border text-sm hover:bg-gray-50">Sign out</button>
             </div>
           </div>
 
-          {incoming && (
-            <div className="mt-3 text-sm bg-blue-50 border border-blue-300 text-blue-900 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap">
-              <span className="flex-1">🔄 A newer shared plan is available ({new Date(incoming.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}).</span>
-              <button onClick={loadIncoming} className="px-3 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700">Load it</button>
-              <button onClick={keepMine} className="px-3 py-1 rounded-lg border border-blue-300 hover:bg-blue-100">Keep mine</button>
-            </div>
-          )}
-
-          {!storageOk && (
-            <div className="mt-3 text-sm bg-yellow-50 border border-yellow-300 text-yellow-900 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap">
-              <span className="flex-1">⚠️ This browser can't save locally, so changes are lost on reload. Use <b>Export</b> regularly.</span>
-              <button onClick={() => setShowExport(true)} className="underline font-medium">Export now</button>
+          {save.state === "error" && (
+            <div className="mt-3 text-sm bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap">
+              <span className="flex-1">⚠️ Changes could not be saved: {save.err}</span>
+              <button onClick={flush} className="px-3 py-1 rounded-lg border border-red-300 hover:bg-red-100">Retry</button>
             </div>
           )}
 
@@ -951,13 +1023,11 @@ function TripPlanner() {
           onSave={saveHotel} onClose={() => setHotelModal(null)} onDelete={deleteHotel} />
       )}
       {trModal && <TransportModal from={trModal.from} to={trModal.to} initial={trModal.t} isNew={trModal.isNew} onSave={saveTransport} onClose={() => setTrModal(null)} onDelete={deleteTransport} />}
-      {showExport && <ExportModal data={data} onClose={() => setShowExport(false)} />}
-      {showImport && <ImportModal onImport={doImport} onClose={() => setShowImport(false)} />}
     </div>
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<TripPlanner />);
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
 </script>
 </body>
 </html>
